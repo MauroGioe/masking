@@ -8,6 +8,8 @@ import re
 from collections import namedtuple
 import fitz
 import pandas as pd
+import json
+
 #base_path = Path(__file__)
 base_path = Path(r"C:\Users\mauro\PycharmProjects\mask")
 source_path = base_path / "input"
@@ -42,39 +44,61 @@ for pdf_path in pdf_files:
         loader = PyPDFLoader(str(pdf_path))
         docs = loader.load()
         text = docs[0].page_content
-        response = chat(model='qwen3:8b', messages=[
-            {
-                'role': 'user',
-                'content': f'Identifica nel seguente testo, se presenti, il nome dell\'imputato e dell\'avvocato difensore.'
-                           f'Appena trovi la prima occorrenza di ciascun dato, fermati e usa quella, se non trovi occorrenze scrivi non presente: Testo:{text}. Rispondi solamente nel'
-                           f'seguente formato, se sono presenti più imputati devi ripetere lo schema: Imputato: cognome e nome imputato \nAvvocato difensore: nome e cognome avvocato difensore',
-            }
-        ]
-                        )
+        response = chat(model='qwen3:8b', messages=
+                        [
+                            {
+                                'role': 'user',
+                                'content': f"""
+                                    Identifica nel seguente testo:
+                                    - imputati
+                                    - avvocato difensore degli imputati
+                                    
+                                    Regole OBBLIGATORIE:
+                                    1. Scansiona il testo da sinistra a destra (ordine di lettura).
+                                    2. Per ogni imputato, seleziona SOLO il primo nominativo che appare nel testo.
+                                    3. Ignora tutti i nomi successivi dello stesso imputato.
+                                    4. Non dedurre, usa solo ciò che è esplicitamente scritto.
+                                    
+                                    Restituisci solo JSON valido nel formato:
+                                    {{"imputati":[],"avvocato_difensore":[]}}
+                                    
+                                    Testo:
+                                    {text}
+                                    """
+
+                            }
+                        ]
+                    )
         print(response.message.content)
-        imputato = [x.strip() for x in re.findall(r"Imputato: (.*)[\n,]", response.message.content)]
-        print(imputato)
-        avvocato = re.findall(r"Avvocato difensore: (.*)", response.message.content)[0].strip()
-        print(avvocato)
+        data = json.loads(response.message.content)
+        imputati = data["imputati"]
+        avvocato_difensore = data["avvocato_difensore"]
+        # imputato = [x.strip() for x in re.findall(r"Imputato: (.*)[\n,]", response.message.content)]
+        # print(imputato)
+        # avvocato = re.findall(r"Avvocato difensore: (.*)", response.message.content)[0].strip()
+        # print(avvocato)
         # numero = re.findall(r"Numero sentenza: (.*)[\n,]", response.message.content)[0].strip()
         # print(numero)
         # anno = re.findall(r"Anno della sentenza: (.*)", response.message.content)[0].strip()
         # print(anno)
-        for i,imp in enumerate(imputato):
+        for i,imp in enumerate(imputati):
             # S = Sentenza(imp, avvocato, numero, anno)
-            D = Dati_sens(imp,avvocato)
-            first_last = " ".join(D.imputato.split(" ")[1:]) + " " + D.imputato.split(" ")[0] #tiene conto dei doppi nomi
-            last_name =  D.imputato.split(" ")[0]
-            if D.avvocato_difensore != "non presente":
+            if avvocato_difensore!=[]:
+                D = Dati_sens(imp,avvocato_difensore[0])
+                first_last = " ".join(D.imputato.split(" ")[1:]) + " " + D.imputato.split(" ")[0]  # tiene conto dei doppi nomi
+                last_name = D.imputato.split(" ")[0]
                 augmented_data = (D.imputato, D.avvocato_difensore, first_last, last_name)
             else:
+                D = Dati_sens(imp, "non presente")
+                first_last = " ".join(D.imputato.split(" ")[1:]) + " " + D.imputato.split(" ")[0]  # tiene conto dei doppi nomi
+                last_name = D.imputato.split(" ")[0]
                 augmented_data = (D.imputato, first_last, last_name)
             # risultati.append(S)
             risultati.append(D)
             print(augmented_data)
             # redaction(pdf_path, pdf_path.name, augmented_data)
             if i==0:
-                if len(imputato)>1:
+                if len(imputati)>1:
                     redaction(pdf_path, "temp_"+pdf_path.name, augmented_data)
                 else:
                     redaction(pdf_path, pdf_path.name, augmented_data)
